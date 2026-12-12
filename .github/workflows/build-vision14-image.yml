@@ -1,0 +1,64 @@
+name: Build vision14 Docker image
+
+on:
+  push:
+    branches:
+      - copilot/build-vision14-image
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: Source tag to build
+        required: true
+        default: v0.33.0-vision14-sm89-sm120-cu130
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      SOURCE_TAG: ${{ inputs.source_tag || 'v0.33.0-vision14-sm89-sm120-cu130' }}
+    steps:
+      - name: Check out source tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_TAG }}
+
+      - name: Record source commit
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: vllm-openai
+          push: false
+          outputs: type=docker,dest=/tmp/vllm-vision14-image.tar
+          build-args: |
+            CUDA_VERSION=13.0.3
+            max_jobs=2
+            nvcc_threads=1
+            torch_cuda_arch_list=8.9 12.0
+            VLLM_BUILD_COMMIT=${{ steps.source.outputs.commit }}
+            VLLM_BUILD_PIPELINE=github-actions
+            VLLM_IMAGE_TAG=local/vllm-deepseek-v4-sm89:${{ env.SOURCE_TAG }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/hohuiking/vllm-deepseek-v4-sm89
+            org.opencontainers.image.revision=${{ steps.source.outputs.commit }}
+            org.opencontainers.image.version=${{ env.SOURCE_TAG }}
+
+      - name: Upload Docker image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vllm-deepseek-v4-sm89-${{ env.SOURCE_TAG }}
+          path: /tmp/vllm-vision14-image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
